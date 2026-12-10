@@ -1,15 +1,21 @@
 """Aba "Vídeo": escolher produtos da Shopee para um vídeo (Shopee Vídeo, Reels, TikTok) e deixar o texto pronto.
 
-Tudo aqui é puro (sem banco nem rede). O desconto que entra no roteiro é o MEDIDO no nosso histórico
-(`scoring`), nunca o "de R$ X" do vendedor; um produto que não é oferta de verdade não recebe frase de
-desconto. Não se inventa nenhuma característica do produto (material, caimento, qualidade): o texto só afirma o
-que o banco sabe, que é título, preço, desconto real, nota e vendas.
+Tudo aqui é puro (sem banco nem rede). A narração e a legenda não levam número nenhum (preço, desconto, nota,
+vendas) para o vídeo poder ser reaproveitado: o que muda fica em `VideoScript.today`, só para o texto do post de
+hoje. O desconto de `today` é o MEDIDO no nosso histórico (`scoring`), nunca o "de R$ X" do vendedor, e um produto
+que não é oferta de verdade não recebe frase de desconto. Não se inventa característica do produto (material, caimento).
+
+Persuasão sem mentira: o roteiro segue gancho -> problema -> solução -> prova -> chamada, com identificação com quem
+treina, curiosidade e pergunta no começo, e um pedido de ação claro no fim. Fica de fora tudo o que seria falso ou
+não dura: "últimas unidades", "só hoje", "todo mundo está comprando", elogio ao produto e qualquer número. A urgência
+que sobra é a verdadeira: o preço muda toda hora.
 
 A comissão é ESTIMADA: taxa que a API de afiliados da Shopee informa (`commissionRate`, fração: 0.0825 = 8,25%)
 vezes o preço de tabela (`priceMin`). Pix, cupom e a divisão entre a parte da loja e a da Shopee não entram.
 """
 
 import re
+import zlib
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -63,12 +69,34 @@ def hashtags(title: str) -> list[str]:
 
 @dataclass(frozen=True)
 class VideoScript:
+    """`narration` e `caption` não têm número nenhum (preço, desconto, nota, vendas): o vídeo vale enquanto o
+    produto existir, e o preço que a pessoa vê é o da página, sempre atual. O que muda fica em `today`, para o texto
+    do post de hoje (comentário fixado, story), nunca para dentro do vídeo."""
+
     hook: str  # a primeira frase (3 s)
-    points: list[str]  # o meio: só o que o banco sabe
+    points: list[str]  # o meio
     closing: str  # a chamada final
     narration: str  # hook + points + closing, para a voz de IA ler
     caption: str  # legenda do post: texto + hashtags
     hashtags: list[str]
+    today: str  # preço e desconto de hoje, para quem quiser pôr no texto do post; perde a validade
+
+
+# Três ganchos (a mesma estrutura em vídeos seguidos cansa): identificação, curiosidade e "antes de comprar". Um por
+# produto, sempre o mesmo para o mesmo título, para o texto não mudar entre duas aberturas da aba.
+_HOOKS = (
+    "Se você treina jiu-jitsu, vai querer ver isso: {name}.",
+    "Treina jiu-jitsu? Olha o que eu achei: {name}.",
+    "Antes de comprar {name}, vê isso.",
+)
+_PROBLEM = "O preço de material de jiu-jitsu muda toda hora."
+_PROOF = "Eu acompanho esses preços todo dia."
+_CTA = "Toque no produto marcado aqui no vídeo e veja o preço de hoje antes que mude."
+_ENGAGE = "Já usou? Conta nos comentários."
+
+
+def _pick_hook(name: str) -> str:
+    return _HOOKS[zlib.crc32(name.casefold().encode()) % len(_HOOKS)].format(name=name)
 
 
 def build_script(
@@ -79,45 +107,22 @@ def build_script(
     reference_price: Decimal | float | None = None,
     real_discount_pct: int | None = None,
     window_days: int = 30,
-    rating: Decimal | float | None = None,
-    sales: int | None = None,
     ad_label: str = "",
 ) -> VideoScript:
     name = short_title(title)
-    drop = real_discount_pct if (is_offer and reference_price and real_discount_pct) else None
-
-    if drop:
-        hook = f"{name} por {brl(price)}? Está {drop}% abaixo do preço normal."
-        points = [
-            f"O preço normal medido nos últimos {window_days} dias é {brl(reference_price)}.",
-            f"Hoje está em {brl(price)}, o menor preço do período.",
-        ]
-    else:
-        hook = f"{name} por {brl(price)}."
-        points = ["Confira o preço antes de comprar: ele muda de um dia para o outro."]
-
-    if rating is not None and Decimal(str(rating)) > 0:
-        points.append(f"Nota {Decimal(str(rating)).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)} de 5 na Shopee.")
-    if sales:
-        points.append(f"Mais de {_round_down_sales(sales)} vendidos.")
-
-    closing = "O produto está marcado aqui no vídeo."
+    hook = _pick_hook(name)
+    points = [_PROBLEM, _PROOF]
+    closing = _CTA
     narration = " ".join([hook, *points, closing])
 
     tags = hashtags(title)
-    caption = "\n\n".join(part for part in (ad_label.strip(), f"{hook} {closing}", " ".join(tags)) if part)
-    return VideoScript(hook=hook, points=points, closing=closing, narration=narration, caption=caption, hashtags=tags)
+    caption = "\n\n".join(part for part in (ad_label.strip(), f"{hook} {closing}", _ENGAGE, " ".join(tags)) if part)
 
-
-def _round_down_sales(sales: int) -> str:
-    """"Mais de 1.200" fica verdadeiro: arredonda para baixo (centena a partir de 100, dezena de 10 a 99)."""
-    if sales >= 100:
-        base = sales // 100 * 100
-    elif sales >= 10:
-        base = sales // 10 * 10
+    if is_offer and reference_price and real_discount_pct:
+        today = f"Hoje: {brl(price)}, {real_discount_pct}% abaixo do preço normal ({brl(reference_price)}, mediana de {window_days} dias)."
     else:
-        return str(sales)
-    return f"{base:,}".replace(",", ".")
+        today = f"Hoje: {brl(price)}."
+    return VideoScript(hook=hook, points=points, closing=closing, narration=narration, caption=caption, hashtags=tags, today=today)
 
 
 _SHOP_ID = re.compile(r"^\d+$")

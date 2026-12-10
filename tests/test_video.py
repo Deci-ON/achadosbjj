@@ -36,41 +36,64 @@ def test_hashtags_so_do_que_o_titulo_diz():
     assert hashtags("Produto qualquer") == ["#jiujitsu", "#bjj"]
 
 
-def test_roteiro_de_oferta_usa_o_desconto_medido():
+def test_narracao_e_legenda_nao_levam_numero_nenhum():
+    """O vídeo é reaproveitado: preço, desconto, nota e vendas mudam e não podem estar na fala nem na legenda."""
     script = build_script(
         title="Kimono Koral Trançado",
         price=Decimal("399.90"),
         is_offer=True,
         reference_price=Decimal("520"),
         real_discount_pct=23,
-        rating=Decimal("4.86"),
-        sales=1234,
     )
-    assert script.hook == "Kimono Koral Trançado por R$ 399,90? Está 23% abaixo do preço normal."
-    assert "R$ 520,00" in script.points[0] and "30 dias" in script.points[0]
-    assert "Nota 4.9 de 5" in " ".join(script.points)
-    assert "Mais de 1.200 vendidos." in script.points
-    assert script.narration.startswith(script.hook) and script.narration.endswith(script.closing)
+    for text in (script.narration, script.caption):
+        assert not any(ch.isdigit() for ch in text), text
+        assert "R$" not in text and "%" not in text
     assert script.caption.endswith("#jiujitsu #bjj #kimono")
 
 
-def test_roteiro_sem_oferta_nao_afirma_desconto():
-    script = build_script(title="Kimono Koral", price=Decimal("399.90"), is_offer=False, reference_price=Decimal("520"), real_discount_pct=23)
-    assert "abaixo" not in script.narration and "%" not in script.narration
-    assert script.hook == "Kimono Koral por R$ 399,90."
+def test_roteiro_segue_gancho_problema_prova_e_chamada():
+    script = build_script(title="Kimono Koral Trançado", price=Decimal("100"), is_offer=False)
+    assert "Kimono Koral Trançado" in script.hook
+    assert script.points == ["O preço de material de jiu-jitsu muda toda hora.", "Eu acompanho esses preços todo dia."]
+    assert script.closing == "Toque no produto marcado aqui no vídeo e veja o preço de hoje antes que mude."
+    assert script.narration == " ".join([script.hook, *script.points, script.closing])
+    assert "Conta nos comentários" in script.caption  # pedido de comentário só na legenda, não na voz
+    assert "comentários" not in script.narration
+
+
+@pytest.mark.parametrize("claim", ["últimas unidades", "só hoje", "corra", "todo mundo", "melhor", "garantid", "imperdível", "acaba"])
+def test_roteiro_nao_usa_persuasao_falsa(claim):
+    """Escassez, urgência e elogio inventados ficam de fora: o que o banco não sabe, o texto não afirma."""
+    for title in ("Kimono Koral Trançado", "Faixa Jiu-Jitsu Adulto", "Rashguard Manga Longa"):
+        script = build_script(title=title, price=Decimal("100"), is_offer=True, reference_price=Decimal("150"), real_discount_pct=33)
+        assert claim not in (script.narration + script.caption).lower()
+
+
+def test_o_gancho_varia_entre_produtos_mas_e_estavel_para_o_mesmo():
+    titles = [f"Kimono Modelo {n}" for n in range(30)]
+    hooks = {build_script(title=t, price=Decimal("1"), is_offer=False).hook.replace(short_title(t), "{name}") for t in titles}
+    assert len(hooks) == 3  # os três ganchos aparecem
+    first = build_script(title=titles[0], price=Decimal("1"), is_offer=False).hook
+    assert build_script(title=titles[0], price=Decimal("2"), is_offer=True, reference_price=Decimal("5"), real_discount_pct=60).hook == first
+
+
+def test_a_narracao_e_igual_com_ou_sem_oferta_e_com_outro_preco():
+    offer = build_script(title="Kimono Koral", price=Decimal("399.90"), is_offer=True, reference_price=Decimal("520"), real_discount_pct=23)
+    cheaper = build_script(title="Kimono Koral", price=Decimal("299.90"), is_offer=False)
+    assert offer.narration == cheaper.narration and offer.caption == cheaper.caption
+
+
+def test_o_que_muda_fica_so_em_today():
+    offer = build_script(title="Kimono Koral", price=Decimal("399.90"), is_offer=True, reference_price=Decimal("520"), real_discount_pct=23)
+    assert offer.today == "Hoje: R$ 399,90, 23% abaixo do preço normal (R$ 520,00, mediana de 30 dias)."
+    plain = build_script(title="Kimono Koral", price=Decimal("399.90"), is_offer=False, reference_price=Decimal("520"), real_discount_pct=23)
+    assert plain.today == "Hoje: R$ 399,90." and "%" not in plain.today  # sem oferta de verdade não se fala em desconto
 
 
 def test_roteiro_poe_a_linha_de_publicidade_na_frente_da_legenda():
     script = build_script(title="Kimono", price=Decimal("100"), is_offer=False, ad_label="📢 Publicidade")
     assert script.caption.startswith("📢 Publicidade\n\n")
     assert "Publicidade" not in script.narration  # a voz não lê a etiqueta
-
-
-def test_vendas_arredondam_para_baixo():
-    low = build_script(title="X", price=Decimal("10"), is_offer=False, sales=87)
-    assert "Mais de 80 vendidos." in low.points
-    tiny = build_script(title="X", price=Decimal("10"), is_offer=False, sales=5)
-    assert "Mais de 5 vendidos." in tiny.points
 
 
 def test_url_da_loja_so_com_id_numerico():
@@ -130,7 +153,9 @@ def test_lista_so_shopee_e_so_oferta_por_padrao(client, db):
     assert item["commission_pct"] == 10.0 and item["commission_estimate"] == 40.0  # 10% de R$ 400
     assert item["rating"] == 4.8 and item["sales"] == 100
     assert item["shop_name"] == "Loja BJJ" and item["shop_url"] == "https://shopee.com.br/shop/777"
-    assert item["script"]["hook"].startswith("Kimono Jiu Jitsu Koral Azul por R$ 400,00? Está 20% abaixo")
+    assert "Kimono Jiu Jitsu Koral Azul" in item["script"]["hook"]
+    assert item["script"]["today"].startswith("Hoje: R$ 400,00, 20% abaixo do preço normal")
+    assert "R$" not in item["script"]["narration"]
 
 
 def test_todas_inclui_o_que_nao_e_oferta_sem_frase_de_desconto(client, db):
@@ -142,7 +167,7 @@ def test_todas_inclui_o_que_nao_e_oferta_sem_frase_de_desconto(client, db):
     assert body["total"] == 2
     flat = next(i for i in body["items"] if i["title"].endswith("Atama Branco"))
     assert flat["status"] == "no_offer" and flat["real_discount_pct"] is None
-    assert "abaixo" not in flat["script"]["narration"]
+    assert flat["script"]["today"] == "Hoje: R$ 300,00."
 
 
 def test_ordena_por_ganho_esperado_e_depois_pelo_que_pedir(client, db):

@@ -89,9 +89,10 @@ export interface VideoScript {
   hook: string;
   points: string[];
   closing: string;
-  narration: string; // o texto inteiro, para a voz de IA
-  caption: string; // legenda do post, com as hashtags
+  narration: string; // o texto inteiro, para a voz de IA; sem preço nem números, o vídeo pode ser reaproveitado
+  caption: string; // legenda do post, com as hashtags (sem números)
   hashtags: string[];
+  today: string; // preço e desconto de hoje: só para o texto do post, perde a validade
 }
 
 export interface VideoPick {

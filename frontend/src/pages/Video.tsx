@@ -30,16 +30,21 @@ function ScriptBlock({ pick }: { pick: VideoPick }) {
       <summary className="cursor-pointer text-sm font-medium text-slate-700">Roteiro e legenda</summary>
       <div className="mt-2 space-y-2 text-sm">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Narração (cole na voz de IA)</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Narração (sem preço: o vídeo pode ser reaproveitado)</p>
           <p className="mt-0.5 whitespace-pre-wrap">{script.narration}</p>
         </div>
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Legenda do post</p>
           <p className="mt-0.5 whitespace-pre-wrap">{script.caption}</p>
         </div>
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Só para o post de hoje (muda com o preço, não pôr no vídeo)</p>
+          <p className="mt-0.5 whitespace-pre-wrap">{script.today}</p>
+        </div>
         <div className="flex flex-wrap gap-2">
           <CopyButton text={script.narration} label="Copiar narração" />
           <CopyButton text={script.caption} label="Copiar legenda" />
+          <CopyButton text={script.today} label="Copiar preço de hoje" />
         </div>
       </div>
     </details>
