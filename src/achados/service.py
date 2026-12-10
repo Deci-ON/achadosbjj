@@ -59,6 +59,7 @@ from achados.sender import (
 )
 from achados.scoring import IRRELEVANT, LEARNING, NO_OFFER, OFFER, ScoringConfig, Verdict, normalize
 from achados.variants import Group, find_siblings, group_models, split_size
+from achados.video import SORTS, build_script, commission_pct, estimated_commission, shop_url, sort_key
 from achados.workflow import (
     MAX_BATCH,
     Sent,
@@ -144,6 +145,42 @@ class OffersResponse(BaseModel):
     # Quantas ofertas da aba atual (status ou "prontas", pontuação mínima e busca) há em cada loja, SEM o filtro de loja:
     # são os números das abas Todas / Mercado Livre / Shopee.
     by_source: dict[str, int] = {}
+
+
+class VideoScriptOut(BaseModel):
+    hook: str
+    points: list[str]
+    closing: str
+    narration: str  # o texto inteiro, para a voz de IA
+    caption: str  # legenda do post, com as hashtags
+    hashtags: list[str]
+
+
+class VideoPickOut(BaseModel):
+    id: int
+    title: str
+    url: str  # página do produto na Shopee
+    affiliate_url: str | None
+    image_url: str | None
+    shop_name: str | None
+    shop_url: str | None  # para pedir autorização ao vendedor
+    price: float
+    status: str
+    score: int
+    reference_price: float | None
+    real_discount_pct: int | None
+    observed_days: float
+    commission_pct: float | None  # taxa da Shopee, em %
+    commission_estimate: float | None  # R$ por unidade vendida, estimada (preço de tabela x taxa)
+    rating: float | None
+    sales: int | None
+    last_seen_at: datetime
+    script: VideoScriptOut
+
+
+class VideoPicksResponse(BaseModel):
+    total: int  # quantos passaram nos filtros (items vem limitado)
+    items: list[VideoPickOut]
 
 
 class PendingItem(BaseModel):
@@ -579,6 +616,70 @@ def create_app(
         return OffersResponse(
             counts=counts, ready=ready_count, pending_link=pending_count, below_cut=cut_count, items=items, by_source=by_source
         )
+
+    @app.get("/api/video-picks", response_model=VideoPicksResponse, dependencies=[Depends(require_admin)])
+    def video_picks(
+        include: str = Query("offers", pattern="^(offers|all)$", description="offers = só oferta de verdade; all = também as em aprendizado e sem oferta"),
+        sort: str = Query("ganho", pattern="^(" + "|".join(SORTS) + ")$"),
+        min_rating: float = Query(0, ge=0, le=5),
+        min_commission_pct: float = Query(0, ge=0, le=100),
+        limit: int = Query(30, ge=1, le=100),
+        max_age_days: float = Query(3.0, gt=0),
+    ):
+        """Produtos da Shopee para fazer vídeo: os melhores por ganho esperado (comissão estimada), comissão, desconto
+        real, nota ou vendas, com roteiro e legenda prontos. Só a Shopee: a API de afiliados dela é a que entrega comissão."""
+        with sessions() as session:
+            entries = assessed_groups(session, max_age_days=max_age_days)
+        allowed = {OFFER} if include == "offers" else {OFFER, LEARNING, NO_OFFER}
+        items: list[VideoPickOut] = []
+        for group, _sent in entries:
+            product, verdict = group.product, group.verdict
+            if product.source != "shopee" or verdict.status not in allowed:
+                continue
+            pct = commission_pct(product.commission_rate)
+            rating = float(product.rating) if product.rating is not None else None
+            if pct is None and min_commission_pct > 0 or pct is not None and pct < min_commission_pct:
+                continue
+            if min_rating > 0 and (rating is None or rating < min_rating):
+                continue
+            holder = next((p for p, _ in group.members if p.affiliate_url), product)
+            link, _origin = effective_link(holder)
+            script = build_script(
+                title=group.title,
+                price=product.price,
+                is_offer=verdict.is_offer,
+                reference_price=verdict.reference_price,
+                real_discount_pct=verdict.real_discount_pct,
+                window_days=ScoringConfig.window_days,
+                rating=product.rating,
+                sales=product.sales,
+                ad_label=settings.message_ad_label,
+            )
+            items.append(
+                VideoPickOut(
+                    id=product.id,
+                    title=group.title,
+                    url=product.url,
+                    affiliate_url=link,
+                    image_url=product.image_url,
+                    shop_name=product.shop_name,
+                    shop_url=shop_url((product.raw or {}).get("shopId")),
+                    price=float(product.price),
+                    status=verdict.status,
+                    score=verdict.score,
+                    reference_price=float(verdict.reference_price) if verdict.reference_price else None,
+                    real_discount_pct=verdict.real_discount_pct if verdict.is_offer else None,
+                    observed_days=verdict.observed_days,
+                    commission_pct=pct,
+                    commission_estimate=estimated_commission(product.price, product.commission_rate),
+                    rating=rating,
+                    sales=product.sales,
+                    last_seen_at=product.last_seen_at,
+                    script=VideoScriptOut(**script.__dict__),
+                )
+            )
+        items.sort(key=sort_key(sort), reverse=True)
+        return VideoPicksResponse(total=len(items), items=items[:limit])
 
     @app.get("/api/products/{product_id}", response_model=ProductDetailOut, dependencies=[Depends(require_admin)])
     def product_detail(product_id: int):

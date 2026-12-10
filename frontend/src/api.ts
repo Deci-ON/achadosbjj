@@ -85,6 +85,52 @@ export interface OffersResponse {
   by_source?: Record<string, number>; // ofertas da aba atual por loja, sem o filtro de loja (ausente num backend antigo)
 }
 
+export interface VideoScript {
+  hook: string;
+  points: string[];
+  closing: string;
+  narration: string; // o texto inteiro, para a voz de IA
+  caption: string; // legenda do post, com as hashtags
+  hashtags: string[];
+}
+
+export interface VideoPick {
+  id: number;
+  title: string;
+  url: string;
+  affiliate_url: string | null;
+  image_url: string | null;
+  shop_name: string | null;
+  shop_url: string | null; // página da loja, para pedir autorização ao vendedor
+  price: number;
+  status: Status;
+  score: number;
+  reference_price: number | null;
+  real_discount_pct: number | null; // só vem em oferta de verdade
+  observed_days: number;
+  commission_pct: number | null; // taxa da Shopee, em %
+  commission_estimate: number | null; // R$ por unidade, estimada: preço de tabela x taxa
+  rating: number | null;
+  sales: number | null;
+  last_seen_at: string;
+  script: VideoScript;
+}
+
+export interface VideoPicksResponse {
+  total: number;
+  items: VideoPick[];
+}
+
+export type VideoSort = "ganho" | "comissao" | "desconto" | "nota" | "vendas";
+
+export interface VideoQuery {
+  include: "offers" | "all";
+  sort: VideoSort;
+  minRating?: number;
+  minCommission?: number;
+  limit?: number;
+}
+
 export interface PendingItem {
   id: number;
   title: string;
@@ -256,6 +302,16 @@ export const api = {
     if (source) params.set("source", source);
     if (q?.trim()) params.set("q", q.trim());
     return request<OffersResponse>(`/api/offers?${params}`);
+  },
+  videoPicks: ({ include, sort, minRating = 0, minCommission = 0, limit = 30 }: VideoQuery) => {
+    const params = new URLSearchParams({
+      include,
+      sort,
+      min_rating: String(minRating),
+      min_commission_pct: String(minCommission),
+      limit: String(limit),
+    });
+    return request<VideoPicksResponse>(`/api/video-picks?${params}`);
   },
   product: (id: number) => request<ProductDetail>(`/api/products/${id}`),
   /** url vazia remove o link guardado. */

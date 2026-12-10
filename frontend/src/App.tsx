@@ -7,6 +7,7 @@ import { Links } from "./pages/Links";
 import { Login } from "./pages/Login";
 import { Offers } from "./pages/Offers";
 import { Sender } from "./pages/Sender";
+import { Video } from "./pages/Video";
 import { Spinner } from "./components";
 
 // A página de produto carrega o Recharts (a maior parte do JavaScript): só baixa quando alguém abre um produto.
@@ -53,6 +54,9 @@ export default function App() {
           <NavLink to="/envio" className={linkClass}>
             Envio
           </NavLink>
+          <NavLink to="/video" className={linkClass}>
+            Vídeo
+          </NavLink>
           <button
             type="button"
             onClick={() => (setToken(""), setAuthed(false))}
@@ -69,6 +73,7 @@ export default function App() {
           <Route path="/links" element={<Links />} />
           <Route path="/cupons" element={<Coupons />} />
           <Route path="/envio" element={<Sender />} />
+          <Route path="/video" element={<Video />} />
           <Route
             path="/produto/:id"
             element={
