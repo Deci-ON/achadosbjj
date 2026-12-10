@@ -151,10 +151,10 @@ class VideoScriptOut(BaseModel):
     hook: str
     points: list[str]
     closing: str
-    narration: str  # o texto inteiro, para a voz de IA (sem preço nem números: o vídeo pode ser reaproveitado)
+    narration: str  # o texto inteiro (sem preço, avaliação nem números)
     caption: str  # legenda do post, com as hashtags (sem números)
     hashtags: list[str]
-    today: str  # preço e desconto de hoje, só para o texto do post
+    shots: list[str]  # o que filmar, na ordem da fala
 
 
 class VideoPickOut(BaseModel):
@@ -645,15 +645,7 @@ def create_app(
                 continue
             holder = next((p for p, _ in group.members if p.affiliate_url), product)
             link, _origin = effective_link(holder)
-            script = build_script(
-                title=group.title,
-                price=product.price,
-                is_offer=verdict.is_offer,
-                reference_price=verdict.reference_price,
-                real_discount_pct=verdict.real_discount_pct,
-                window_days=ScoringConfig.window_days,
-                ad_label=settings.message_ad_label,
-            )
+            script = build_script(title=group.title, ad_label=settings.message_ad_label)
             items.append(
                 VideoPickOut(
                     id=product.id,

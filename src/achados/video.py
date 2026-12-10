@@ -1,14 +1,12 @@
 """Aba "Vídeo": escolher produtos da Shopee para um vídeo (Shopee Vídeo, Reels, TikTok) e deixar o texto pronto.
 
-Tudo aqui é puro (sem banco nem rede). A narração e a legenda não levam número nenhum (preço, desconto, nota,
-vendas) para o vídeo poder ser reaproveitado: o que muda fica em `VideoScript.today`, só para o texto do post de
-hoje. O desconto de `today` é o MEDIDO no nosso histórico (`scoring`), nunca o "de R$ X" do vendedor, e um produto
-que não é oferta de verdade não recebe frase de desconto. Não se inventa característica do produto (material, caimento).
+Tudo aqui é puro (sem banco nem rede). O vídeo é do dono da conta (ele filma o produto), então a fala e a legenda
+não falam de preço nem de avaliação nem levam número nenhum: o vídeo vale em qualquer dia e vende pelo desejo, não
+pela vitrine. Preço, desconto real, comissão, nota e vendas ficam só no card, para ESCOLHER o produto.
 
-Persuasão sem mentira: o roteiro segue gancho -> problema -> solução -> prova -> chamada, com identificação com quem
-treina, curiosidade e pergunta no começo, e um pedido de ação claro no fim. Fica de fora tudo o que seria falso ou
-não dura: "últimas unidades", "só hoje", "todo mundo está comprando", elogio ao produto e qualquer número. A urgência
-que sobra é a verdadeira: o preço muda toda hora.
+Persuasão sem mentira: gancho de identificação (quem treina) -> visualização do produto no treino -> chamada clara
+para tocar no produto marcado. Fica de fora tudo o que seria falso ou o banco não sabe: "últimas unidades", "só hoje",
+"todo mundo está comprando", elogio de qualidade (material, caimento, durabilidade) e qualquer número.
 
 A comissão é ESTIMADA: taxa que a API de afiliados da Shopee informa (`commissionRate`, fração: 0.0825 = 8,25%)
 vezes o preço de tabela (`priceMin`). Pix, cupom e a divisão entre a parte da loja e a da Shopee não entram.
@@ -19,7 +17,7 @@ import zlib
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
-from achados.messages import brl, clean_title
+from achados.messages import clean_title
 
 HOOK_TITLE_LIMIT = 60  # o título da Shopee é longo; no gancho falado cabe o começo
 BASE_HASHTAGS = ("#jiujitsu", "#bjj")
@@ -69,60 +67,50 @@ def hashtags(title: str) -> list[str]:
 
 @dataclass(frozen=True)
 class VideoScript:
-    """`narration` e `caption` não têm número nenhum (preço, desconto, nota, vendas): o vídeo vale enquanto o
-    produto existir, e o preço que a pessoa vê é o da página, sempre atual. O que muda fica em `today`, para o texto
-    do post de hoje (comentário fixado, story), nunca para dentro do vídeo."""
-
     hook: str  # a primeira frase (3 s)
     points: list[str]  # o meio
     closing: str  # a chamada final
-    narration: str  # hook + points + closing, para a voz de IA ler
-    caption: str  # legenda do post: texto + hashtags
+    narration: str  # hook + points + closing, para ler em voz alta ou virar legenda na tela
+    caption: str  # legenda do post: nome, ação, pergunta e hashtags
     hashtags: list[str]
-    today: str  # preço e desconto de hoje, para quem quiser pôr no texto do post; perde a validade
+    shots: list[str]  # o que filmar, na ordem da fala
 
 
-# Três ganchos (a mesma estrutura em vídeos seguidos cansa): identificação, curiosidade e "antes de comprar". Um por
-# produto, sempre o mesmo para o mesmo título, para o texto não mudar entre duas aberturas da aba.
+# Três ganchos (a mesma abertura em vídeos seguidos cansa): identificação, curiosidade e "treino sério". Um por produto,
+# sempre o mesmo para o mesmo título, para o texto não mudar entre duas aberturas da aba.
 _HOOKS = (
-    "Se você treina jiu-jitsu, vai querer ver isso: {name}.",
-    "Treina jiu-jitsu? Olha o que eu achei: {name}.",
-    "Antes de comprar {name}, vê isso.",
+    "Se você treina jiu-jitsu, vai querer esse: {name}.",
+    "Vou te mostrar um item pro seu treino: {name}.",
+    "Treino sério pede equipamento à altura: {name}.",
 )
-_PROBLEM = "O preço de material de jiu-jitsu muda toda hora."
-_PROOF = "Eu acompanho esses preços todo dia."
-_CTA = "Toque no produto marcado aqui no vídeo e veja o preço de hoje antes que mude."
-_ENGAGE = "Já usou? Conta nos comentários."
+_POINTS = ("Olha ele de perto.", "Já imagina ele na sua mochila no próximo treino.")
+_CTA = "Toque no produto marcado aqui no vídeo e garanta o seu."
+# A legenda é texto de post, não a fala escrita de novo: nome, o que fazer, uma pergunta que puxa comentário.
+_CAPTION_ACTION = "Toque no produto marcado no vídeo e garanta o seu."
+_CAPTION_ASK = "Qual item de jiu-jitsu você quer ver por aqui? Comenta 👇"
+# Um plano de filmagem que serve a qualquer produto, uma cena por trecho da fala.
+_SHOTS = (
+    "Abertura (gancho): o produto inteiro na mão, de frente para a câmera.",
+    "Close nos detalhes: etiqueta, costura, acabamento, o que mostrar de perto.",
+    "Você pegando, vestindo ou usando o produto.",
+    "Cena de treino ou o produto indo na mochila.",
+    "Final (chamada): produto de novo em foco e o dedo apontando para baixo, onde está o produto marcado.",
+)
 
 
 def _pick_hook(name: str) -> str:
     return _HOOKS[zlib.crc32(name.casefold().encode()) % len(_HOOKS)].format(name=name)
 
 
-def build_script(
-    *,
-    title: str,
-    price: Decimal | float,
-    is_offer: bool,
-    reference_price: Decimal | float | None = None,
-    real_discount_pct: int | None = None,
-    window_days: int = 30,
-    ad_label: str = "",
-) -> VideoScript:
+def build_script(*, title: str, ad_label: str = "") -> VideoScript:
     name = short_title(title)
     hook = _pick_hook(name)
-    points = [_PROBLEM, _PROOF]
-    closing = _CTA
-    narration = " ".join([hook, *points, closing])
+    points = list(_POINTS)
+    narration = " ".join([hook, *points, _CTA])
 
     tags = hashtags(title)
-    caption = "\n\n".join(part for part in (ad_label.strip(), f"{hook} {closing}", _ENGAGE, " ".join(tags)) if part)
-
-    if is_offer and reference_price and real_discount_pct:
-        today = f"Hoje: {brl(price)}, {real_discount_pct}% abaixo do preço normal ({brl(reference_price)}, mediana de {window_days} dias)."
-    else:
-        today = f"Hoje: {brl(price)}."
-    return VideoScript(hook=hook, points=points, closing=closing, narration=narration, caption=caption, hashtags=tags, today=today)
+    caption = "\n\n".join(part for part in (ad_label.strip(), f"🥋 {name}", _CAPTION_ACTION, _CAPTION_ASK, " ".join(tags)) if part)
+    return VideoScript(hook=hook, points=points, closing=_CTA, narration=narration, caption=caption, hashtags=tags, shots=list(_SHOTS))
 
 
 _SHOP_ID = re.compile(r"^\d+$")

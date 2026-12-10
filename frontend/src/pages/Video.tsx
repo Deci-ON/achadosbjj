@@ -27,24 +27,27 @@ function ScriptBlock({ pick }: { pick: VideoPick }) {
   const { script } = pick;
   return (
     <details className="mt-3 rounded-md bg-slate-50 p-3 ring-1 ring-slate-200">
-      <summary className="cursor-pointer text-sm font-medium text-slate-700">Roteiro e legenda</summary>
-      <div className="mt-2 space-y-2 text-sm">
+      <summary className="cursor-pointer text-sm font-medium text-slate-700">Roteiro, o que filmar e legenda</summary>
+      <div className="mt-2 space-y-3 text-sm">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Narração (sem preço: o vídeo pode ser reaproveitado)</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Fala (sem preço nem avaliação: serve em qualquer dia)</p>
           <p className="mt-0.5 whitespace-pre-wrap">{script.narration}</p>
+        </div>
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">O que filmar</p>
+          <ol className="mt-0.5 list-decimal space-y-0.5 pl-5">
+            {script.shots.map((shot) => (
+              <li key={shot}>{shot}</li>
+            ))}
+          </ol>
         </div>
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Legenda do post</p>
           <p className="mt-0.5 whitespace-pre-wrap">{script.caption}</p>
         </div>
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Só para o post de hoje (muda com o preço, não pôr no vídeo)</p>
-          <p className="mt-0.5 whitespace-pre-wrap">{script.today}</p>
-        </div>
         <div className="flex flex-wrap gap-2">
-          <CopyButton text={script.narration} label="Copiar narração" />
+          <CopyButton text={script.narration} label="Copiar fala" />
           <CopyButton text={script.caption} label="Copiar legenda" />
-          <CopyButton text={script.today} label="Copiar preço de hoje" />
         </div>
       </div>
     </details>
