@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # Serviço (achados.service): coleta agendada e API.
-    collect_enabled: bool = True
+    collect_enabled: bool = False  # coleta do Mercado Livre: desligada, o ML responde 403 em /products/{id}/items
     collect_interval_seconds: float = 21600.0  # 6h
     collect_startup_delay_seconds: float = 30.0
     collect_preset: str = "bjj"

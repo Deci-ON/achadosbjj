@@ -35,20 +35,31 @@ function formatPairingCode(code) {
   return text.length === 8 ? `${text.slice(0, 4)}-${text.slice(4)}` : text;
 }
 
-// Versão do WhatsApp Web que o Baileys anuncia: a embutida na biblioteca envelhece, e uma versão velha demais
-// é recusada (405). Busca a atual; qualquer falha ou resposta estranha cai na embutida.
+// Versão do WhatsApp Web que o Baileys anuncia: uma versão velha é recusada (405). A embutida na biblioteca
+// envelhece e `fetchLatestBaileysVersion` só devolve a do repositório do Baileys, que fica atrás da que o WhatsApp
+// serve: por isso a primeira fonte é o próprio web.whatsapp.com. Em falha as duas devolvem a embutida com
+// `isLatest: false`, que aqui conta como falha; sem nenhuma fonte, vale a da biblioteca.
+const VERSION_SOURCES = ["fetchLatestWaWebVersion", "fetchLatestBaileysVersion"];
+
 async function latestVersion(baileys, log) {
-  if (process.env.SENDER_BAILEYS_AUTO_VERSION === "0" || typeof baileys.fetchLatestBaileysVersion !== "function") return undefined;
-  try {
-    const result = await Promise.race([
-      baileys.fetchLatestBaileysVersion(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("tempo esgotado")), 8000).unref()),
-    ]);
-    const v = result?.version;
-    if (Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= 0)) return v;
-  } catch (err) {
-    log.warn("não consegui a versão atual do WhatsApp Web, usando a da biblioteca:", err.message);
+  if (process.env.SENDER_BAILEYS_AUTO_VERSION === "0") return undefined;
+  for (const source of VERSION_SOURCES) {
+    if (typeof baileys[source] !== "function") continue;
+    try {
+      const result = await Promise.race([
+        baileys[source](),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("tempo esgotado")), 8000).unref()),
+      ]);
+      const v = result?.version;
+      if (result?.isLatest !== false && Array.isArray(v) && v.length === 3 && v.every((n) => Number.isInteger(n) && n >= 0)) {
+        log.log(`versão do WhatsApp Web: ${v.join(".")} (${source})`);
+        return v;
+      }
+    } catch (err) {
+      log.warn(`${source} falhou:`, err.message);
+    }
   }
+  log.warn("não consegui a versão atual do WhatsApp Web, usando a da biblioteca");
   return undefined;
 }
 

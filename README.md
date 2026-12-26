@@ -35,7 +35,9 @@ Escuta em `127.0.0.1:8001` do host. Tudo em `/api/*` exige `Authorization: Beare
 | `PUT /api/products/{id}/affiliate-link` | guarda (ou, com url vazia, remove) o link de afiliado do produto; 422 se o domínio não for permitido |
 | `POST /api/collect` | dispara uma coleta agora, em segundo plano (202). 409 se o agendador está desligado, se este worker não é o líder, ou se já há uma coleta |
 
-Configuração (`.env`): `COLLECT_ENABLED` (true), `COLLECT_INTERVAL_SECONDS` (21600), `COLLECT_PRESET` (bjj), `COLLECT_STARTUP_DELAY_SECONDS` (30). Falha de coleta repete em 15 min, 30 min... até o intervalo normal, e fica registrada em `collect_runs` (visível em `/api/status`).
+A coleta agendada do **Mercado Livre vem desligada** (`COLLECT_ENABLED=false`): desde novembro de 2026 a API responde 403 (`PA_UNAUTHORIZED_RESULT_FROM_POLICIES`) em `/products/{id}/items` para o app, mesmo com as permissões ligadas. A da Shopee segue (`SHOPEE_COLLECT_ENABLED`).
+
+Configuração (`.env`): `COLLECT_ENABLED` (false; só Mercado Livre), `COLLECT_INTERVAL_SECONDS` (21600), `COLLECT_PRESET` (bjj), `COLLECT_STARTUP_DELAY_SECONDS` (30). Falha de coleta repete em 15 min, 30 min... até o intervalo normal, e fica registrada em `collect_runs` (visível em `/api/status`).
 
 ### Painel
 

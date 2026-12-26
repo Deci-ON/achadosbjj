@@ -242,3 +242,25 @@ test("versão atual do WhatsApp Web é usada quando válida", async () => {
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(fake.sockets[0].options.version, [2, 3000, 1]);
 });
+
+test("a versão do próprio WhatsApp Web vem antes da do repositório do Baileys", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "baileys-"));
+  const fake = fakeBaileys();
+  fake.module.fetchLatestWaWebVersion = async () => ({ version: [2, 3000, 9], isLatest: true });
+  delete process.env.SENDER_BAILEYS_AUTO_VERSION;
+  createBaileysBot({ dataDir, loadBaileys: async () => fake.module, log: quiet });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(fake.sockets[0].options.version, [2, 3000, 9]);
+});
+
+test("se o WhatsApp Web não responde (isLatest false ou erro), usa a do repositório", async () => {
+  for (const wa of [async () => ({ version: [2, 3000, 9], isLatest: false }), async () => Promise.reject(new Error("fora"))]) {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "baileys-"));
+    const fake = fakeBaileys();
+    fake.module.fetchLatestWaWebVersion = wa;
+    delete process.env.SENDER_BAILEYS_AUTO_VERSION;
+    createBaileysBot({ dataDir, loadBaileys: async () => fake.module, log: quiet });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(fake.sockets[0].options.version, [2, 3000, 1]);
+  }
+});
